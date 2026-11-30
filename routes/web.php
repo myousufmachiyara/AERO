@@ -53,6 +53,11 @@ Route::middleware(['auth'])->group(function () {
     Route::post('customers/import', [CustomerController::class, 'importStore'])->middleware('check.permission:customers.create')->name('customers.import.store');
     Route::get('customers/import/template', [CustomerController::class, 'importTemplate'])->middleware('check.permission:customers.create')->name('customers.import.template');
 
+    // Suppliers bulk import (also fills the Airlines / Hotels / Vehicles / Services masters).
+    Route::get('suppliers/import', [SupplierController::class, 'importForm'])->middleware('check.permission:suppliers.create')->name('suppliers.import');
+    Route::post('suppliers/import', [SupplierController::class, 'importStore'])->middleware('check.permission:suppliers.create')->name('suppliers.import.store');
+    Route::get('suppliers/import/template', [SupplierController::class, 'importTemplate'])->middleware('check.permission:suppliers.create')->name('suppliers.import.template');
+
     $modules = [
         // User Management
         'roles' => ['controller' => RoleController::class, 'permission' => 'user_roles'],

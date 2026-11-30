@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Supplier;
 use App\Services\PartyLedgerService;
+use App\Services\SupplierImportService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -118,6 +119,40 @@ class SupplierController extends Controller
         $supplier = Supplier::with('account')->findOrFail($id);
 
         return view('suppliers.print', compact('supplier'));
+    }
+
+    // ── Bulk import (Excel / CSV) ─────────────────────────────────────
+
+    public function importForm()
+    {
+        return view('suppliers.import');
+    }
+
+    public function importStore(Request $request, SupplierImportService $importer)
+    {
+        $request->validate(['file' => 'required|file|mimes:xlsx,xls,csv,txt|max:5120']);
+
+        try {
+            $result = $importer->import($request->file('file'));
+        } catch (\Throwable $e) {
+            Log::error('[Supplier] import failed: ' . $e->getMessage());
+
+            return back()->with('error', 'Could not read the file: ' . $e->getMessage());
+        }
+
+        return redirect()->route('suppliers.import')->with('import_result', $result);
+    }
+
+    public function importTemplate()
+    {
+        $csv = "Code,Name,Category,Ticket Prefix,Phone,Email,Address,Contact Person,Opening Balance,Credit Limit,Credit Days\n"
+            . "PK,Pakistan International Airlines,Airline,214,,,,,0,0,0\n"
+            . "001,Example Hotel,Hotel,,,,Makkah,,0,0,0\n";
+
+        return response($csv, 200, [
+            'Content-Type' => 'text/csv',
+            'Content-Disposition' => 'attachment; filename="suppliers-import-template.csv"',
+        ]);
     }
 
     protected function validated(Request $request, ?int $ignoreId = null): array

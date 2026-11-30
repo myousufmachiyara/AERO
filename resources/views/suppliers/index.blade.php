@@ -9,9 +9,14 @@
             <header class="card-header" style="display:flex;justify-content:space-between;align-items:center;">
                 <h2 class="card-title">Suppliers</h2>
                 @can('suppliers.create')
-                <a href="{{ route('suppliers.create') }}" class="btn btn-primary">
-                    <i class="fas fa-plus"></i> Add Supplier
-                </a>
+                <div>
+                    <a href="{{ route('suppliers.import') }}" class="btn btn-default">
+                        <i class="fas fa-file-import"></i> Import Suppliers
+                    </a>
+                    <a href="{{ route('suppliers.create') }}" class="btn btn-primary">
+                        <i class="fas fa-plus"></i> Add Supplier
+                    </a>
+                </div>
                 @endcan
             </header>
 
