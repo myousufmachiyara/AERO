@@ -9,7 +9,7 @@
         <label>Customer Type<span class="text-danger">*</span></label>
         <select name="customer_type" class="form-control" required>
             @foreach($types as $type)
-                <option value="{{ $type }}" @selected(old('customer_type', $customer->customer_type ?? '') === $type)>{{ ucfirst($type) }}</option>
+                <option value="{{ $type }}" @selected(old('customer_type', $customer->customer_type ?? '') === $type)>{{ \App\Models\Customer::typeLabel($type) }}</option>
             @endforeach
         </select>
     </div>

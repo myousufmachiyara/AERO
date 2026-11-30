@@ -9,9 +9,14 @@
             <header class="card-header" style="display:flex;justify-content:space-between;align-items:center;">
                 <h2 class="card-title">Customers</h2>
                 @can('customers.create')
-                <a href="{{ route('customers.create') }}" class="btn btn-primary">
-                    <i class="fas fa-plus"></i> Add Customer
-                </a>
+                <div>
+                    <a href="{{ route('customers.import') }}" class="btn btn-default">
+                        <i class="fas fa-file-import"></i> Import Customers
+                    </a>
+                    <a href="{{ route('customers.create') }}" class="btn btn-primary">
+                        <i class="fas fa-plus"></i> Add Customer
+                    </a>
+                </div>
                 @endcan
             </header>
 
@@ -51,7 +56,7 @@
                             <tr>
                                 <td>{{ $customer->code }}</td>
                                 <td>{{ $customer->name }}</td>
-                                <td>{{ ucfirst($customer->customer_type) }}</td>
+                                <td>{{ \App\Models\Customer::typeLabel($customer->customer_type) }}</td>
                                 <td>{{ $customer->phone }}</td>
                                 <td>{{ number_format($customer->credit_limit, 2) }}</td>
                                 <td>{!! \App\Support\Money::receivable($customer->account->receivables ?? 0) !!}</td>

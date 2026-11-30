@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Customer;
+use App\Services\CustomerImportService;
 use App\Services\PartyLedgerService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -11,7 +12,7 @@ use Illuminate\Validation\Rule;
 
 class CustomerController extends Controller
 {
-    private const TYPES = ['individual', 'corporate', 'agent'];
+    public const TYPES = ['individual', 'corporate', 'agent', 'industrial', 'walking'];
 
     public function __construct(protected PartyLedgerService $ledger)
     {
@@ -115,6 +116,39 @@ class CustomerController extends Controller
         $customer = Customer::with('account')->findOrFail($id);
 
         return view('customers.print', compact('customer'));
+    }
+
+    // ── Bulk import (Excel / CSV) ─────────────────────────────────────
+
+    public function importForm()
+    {
+        return view('customers.import', ['types' => self::TYPES]);
+    }
+
+    public function importStore(Request $request, CustomerImportService $importer)
+    {
+        $request->validate(['file' => 'required|file|mimes:xlsx,xls,csv,txt|max:5120']);
+
+        try {
+            $result = $importer->import($request->file('file'));
+        } catch (\Throwable $e) {
+            Log::error('[Customer] import failed: ' . $e->getMessage());
+
+            return back()->with('error', 'Could not read the file: ' . $e->getMessage());
+        }
+
+        return redirect()->route('customers.import')->with('import_result', $result);
+    }
+
+    public function importTemplate()
+    {
+        $csv = "Code,Name,Type,Phone,Email,Address,Contact Person,CNIC / Passport,Opening Balance,Credit Limit,Credit Days\n"
+            . "101,Example Customer,Travel Agent,0300-0000000,,Karachi,,,0,0,0\n";
+
+        return response($csv, 200, [
+            'Content-Type' => 'text/csv',
+            'Content-Disposition' => 'attachment; filename="customers-import-template.csv"',
+        ]);
     }
 
     protected function validated(Request $request, ?int $ignoreId = null): array

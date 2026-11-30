@@ -47,6 +47,12 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/change-my-password', [UserController::class, 'changeMyPassword'])->name('users.changeMyPassword');
 
     // Common Modules
+    // Customers bulk import (Excel / CSV). Declared before the generic CRUD
+    // loop so "customers/import" isn't swallowed by "customers/{id}".
+    Route::get('customers/import', [CustomerController::class, 'importForm'])->middleware('check.permission:customers.create')->name('customers.import');
+    Route::post('customers/import', [CustomerController::class, 'importStore'])->middleware('check.permission:customers.create')->name('customers.import.store');
+    Route::get('customers/import/template', [CustomerController::class, 'importTemplate'])->middleware('check.permission:customers.create')->name('customers.import.template');
+
     $modules = [
         // User Management
         'roles' => ['controller' => RoleController::class, 'permission' => 'user_roles'],

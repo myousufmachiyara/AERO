@@ -11,7 +11,7 @@
             </header>
             <div class="card-body">
                 <h3>{{ $customer->name }}</h3>
-                <p class="text-muted">Code: {{ $customer->code }} &middot; Type: {{ ucfirst($customer->customer_type) }}</p>
+                <p class="text-muted">Code: {{ $customer->code }} &middot; Type: {{ \App\Models\Customer::typeLabel($customer->customer_type) }}</p>
                 <table class="table table-bordered">
                     <tr><th style="width:220px;">Contact Person</th><td>{{ $customer->contact_person ?: '—' }}</td></tr>
                     <tr><th>Phone</th><td>{{ $customer->phone ?: '—' }}</td></tr>

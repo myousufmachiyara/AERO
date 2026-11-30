@@ -10,6 +10,17 @@ class Customer extends Model
 {
     use HasFactory, SoftDeletes;
 
+    /** Display names for customer_type (client's categories). */
+    public const TYPE_LABELS = [
+        'individual' => 'Individual', 'corporate' => 'Corporate', 'industrial' => 'Industrial',
+        'agent' => 'Travel Agent', 'walking' => 'Walking',
+    ];
+
+    public static function typeLabel(?string $type): string
+    {
+        return self::TYPE_LABELS[$type] ?? ucfirst((string) $type);
+    }
+
     protected $fillable = [
         'code',
         'chart_of_account_id',

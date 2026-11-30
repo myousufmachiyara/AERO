@@ -19,7 +19,7 @@
             </header>
             <div class="card-body">
                 <div class="row">
-                    <div class="col-md-4 mb-2"><strong>Type:</strong> {{ ucfirst($customer->customer_type) }}</div>
+                    <div class="col-md-4 mb-2"><strong>Type:</strong> {{ \App\Models\Customer::typeLabel($customer->customer_type) }}</div>
                     <div class="col-md-4 mb-2"><strong>Contact Person:</strong> {{ $customer->contact_person ?: '—' }}</div>
                     <div class="col-md-4 mb-2"><strong>Phone:</strong> {{ $customer->phone ?: '—' }}</div>
                     <div class="col-md-4 mb-2"><strong>Email:</strong> {{ $customer->email ?: '—' }}</div>
