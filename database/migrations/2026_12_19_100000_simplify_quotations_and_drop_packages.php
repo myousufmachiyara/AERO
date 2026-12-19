@@ -13,34 +13,42 @@ use Illuminate\Support\Facades\Schema;
  *
  * Quotation rows live in their own table (quotation_items) instead of the
  * invoice service-line tables, so quoting never touches invoice data.
+ *
+ * No database-level foreign keys: on some MySQL hosts the existing tables'
+ * id columns / engine don't match and MySQL refuses the constraint
+ * (errno 150). Links are plain indexed columns; the app deletes a
+ * quotation's rows itself. Safe to re-run after a failed attempt.
  */
 return new class extends Migration
 {
     public function up(): void
     {
+        // A failed earlier run on MySQL can leave a half-created table behind.
+        Schema::dropIfExists('quotation_items');
+
         Schema::create('quotation_items', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('quotation_id')->constrained('quotations')->cascadeOnDelete();
+            $table->unsignedBigInteger('quotation_id')->index();
             $table->string('item_type', 20); // hotel, ticket, visa, transport, other
             $table->unsignedInteger('sort_order')->default(0);
 
             // Hotel
-            $table->foreignId('hotel_id')->nullable()->constrained('hotels')->nullOnDelete();
+            $table->unsignedBigInteger('hotel_id')->nullable()->index();
             $table->string('room_type', 100)->nullable();
             $table->unsignedInteger('nights')->nullable();
             $table->unsignedInteger('rooms')->nullable();
             // Ticket
-            $table->foreignId('airline_id')->nullable()->constrained('airlines')->nullOnDelete();
+            $table->unsignedBigInteger('airline_id')->nullable()->index();
             $table->string('flight_no', 50)->nullable();
             // Visa
-            $table->foreignId('visa_type_id')->nullable()->constrained('visa_types')->nullOnDelete();
+            $table->unsignedBigInteger('visa_type_id')->nullable()->index();
             $table->date('visa_date')->nullable();
             // Transport
             $table->string('sector_from', 100)->nullable();
             $table->string('sector_to', 100)->nullable();
-            $table->foreignId('vehicle_id')->nullable()->constrained('vehicles')->nullOnDelete();
+            $table->unsignedBigInteger('vehicle_id')->nullable()->index();
             // Other
-            $table->foreignId('service_id')->nullable()->constrained('services')->nullOnDelete();
+            $table->unsignedBigInteger('service_id')->nullable()->index();
 
             // Hotel: per room per night; everything else: per item.
             $table->decimal('cost', 15, 2)->default(0);
@@ -53,9 +61,13 @@ return new class extends Migration
         });
 
         if (Schema::hasColumn('quotations', 'package_id')) {
-            Schema::table('quotations', function (Blueprint $table) {
-                $table->dropForeign(['package_id']);
-            });
+            $hasFk = collect(Schema::getForeignKeys('quotations'))
+                ->contains(fn ($fk) => in_array('package_id', $fk['columns'], true));
+            if ($hasFk) {
+                Schema::table('quotations', function (Blueprint $table) {
+                    $table->dropForeign(['package_id']);
+                });
+            }
             Schema::table('quotations', function (Blueprint $table) {
                 $table->dropColumn('package_id');
             });
