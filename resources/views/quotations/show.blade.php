@@ -28,12 +28,10 @@
                 @if(session('error'))<div class="alert alert-danger">{{ session('error') }}</div>@endif
 
                 <div class="row">
-                    <div class="col-md-3 mb-2"><strong>Date:</strong> {{ $quotation->quotation_date->format('d/m/Y') }}</div>
+                    <div class="col-md-3 mb-2"><strong>Quotation Date:</strong> {{ $quotation->quotation_date->format('d/m/Y') }}</div>
                     <div class="col-md-3 mb-2"><strong>Valid Until:</strong> {{ optional($quotation->valid_until)->format('d/m/Y') ?: '—' }}</div>
-                    <div class="col-md-3 mb-2"><strong>Customer:</strong> {{ $quotation->customer->name ?? '—' }}</div>
-                    <div class="col-md-3 mb-2"><strong>Package:</strong> {{ $quotation->package->name ?? '—' }}</div>
-                    <div class="col-md-3 mb-2"><strong>Visit Type:</strong> {{ $quotation->visit_type ?: '—' }}</div>
-                    <div class="col-md-3 mb-2"><strong>Prepared By:</strong> {{ $quotation->creator->name ?? '—' }}</div>
+                    <div class="col-md-4 mb-2"><strong>Customer:</strong> {{ $quotation->customer->name ?? '—' }}</div>
+                    <div class="col-md-2 mb-2"><strong>Prepared By:</strong> {{ $quotation->creator->name ?? '—' }}</div>
                 </div>
 
                 @can('quotations.edit')
@@ -80,48 +78,7 @@
                 @endif
 
                 <hr>
-                <h5>Passengers</h5>
-                <table class="table table-bordered table-sm">
-                    <thead><tr><th>Name</th><th>Passport/NIC</th><th>Type</th><th>Nationality</th></tr></thead>
-                    <tbody>
-                        @forelse($quotation->passengers as $pax)
-                        <tr><td>{{ $pax->name }}</td><td>{{ $pax->passport_no_nic }}</td><td>{{ ucfirst($pax->pax_type) }}</td><td>{{ $pax->nationality }}</td></tr>
-                        @empty
-                        <tr><td colspan="4" class="text-center text-muted">No passengers added.</td></tr>
-                        @endforelse
-                    </tbody>
-                </table>
-
-                <h5>Service Lines</h5>
-                <table class="table table-bordered table-sm">
-                    <thead><tr><th>Type</th><th>Supplier</th><th>Description</th><th>Receivable</th><th>Payable</th><th>Income</th></tr></thead>
-                    <tbody>
-                        @forelse($quotation->serviceLines as $line)
-                        <tr>
-                            <td>{{ ucfirst($line->service_type) }}</td>
-                            <td>{{ $line->supplier->name ?? '—' }}</td>
-                            <td>{{ $line->description }}</td>
-                            <td>{{ $line->currency }} {{ number_format($line->receivable_l_amount, 2) }}</td>
-                            <td>{{ $line->currency }} {{ number_format($line->payable_l_amount, 2) }}</td>
-                            <td class="{{ $line->income_l_amount < 0 ? 'text-danger' : 'text-success' }}">{{ number_format($line->income_l_amount, 2) }}</td>
-                        </tr>
-                        @empty
-                        <tr><td colspan="6" class="text-center text-muted">No service lines added.</td></tr>
-                        @endforelse
-                    </tbody>
-                    <tfoot>
-                        <tr class="fw-bold">
-                            <td colspan="3" class="text-end">Totals</td>
-                            <td>{!! \App\Support\Money::receivable($quotation->total_receivable) !!}</td>
-                            <td>{!! \App\Support\Money::payable($quotation->total_payable) !!}</td>
-                            <td>{{ number_format($quotation->total_income, 2) }}</td>
-                        </tr>
-                    </tfoot>
-                </table>
-
-                @if($quotation->remarks)
-                <hr><strong>Remarks:</strong> {{ $quotation->remarks }}
-                @endif
+                @include('quotations._items', ['quotation' => $quotation, 'internal' => true])
             </div>
         </section>
     </div>

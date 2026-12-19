@@ -10,15 +10,12 @@
         <div class="col-12">
             <section class="card">
                 <header class="card-header">
+                    @if(session('error'))<div class="alert alert-danger">{{ session('error') }}</div>@endif
                     <h2 class="card-title">Edit Quotation — {{ $quotation->quotation_no }}</h2>
                     @if ($errors->any())<div class="alert alert-danger mt-2"><ul class="mb-0">@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
                 </header>
                 <div class="card-body">
-                    @include('quotations._form', [
-                        'customers' => $customers, 'packages' => $packages, 'packageServiceMap' => $packageServiceMap,
-                        'suppliers' => $suppliers, 'chargeTemplates' => $chargeTemplates, 'serviceTypes' => $serviceTypes,
-                        'quotation' => $quotation,
-                    ])
+                    @include('quotations._form', ['quotation' => $quotation])
                 </div>
                 <footer class="card-footer text-end">
                     <a href="{{ route('quotations.show', $quotation->id) }}" class="btn btn-default">Cancel</a>

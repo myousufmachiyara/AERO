@@ -233,8 +233,8 @@ class TicketSaleInvoiceTest extends TestCase
         $this->post(route('quotations.store'), [
             'quotation_date' => now()->format('Y-m-d'),
             'customer_id' => $this->customer->id,
-            'lines' => [
-                ['service_type' => 'ticket', 'supplier_id' => $this->supplier->id, 'currency' => 'PKR', 'exchange_rate' => 1, 'receivable_f_amount' => 1000, 'payable_f_amount' => 700],
+            'items' => [
+                ['item_type' => 'ticket', 'flight_no' => 'PK-741', 'cost' => 700, 'rate' => 1000],
             ],
         ]);
         $quotation = Quotation::latest('id')->firstOrFail();

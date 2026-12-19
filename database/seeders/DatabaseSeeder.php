@@ -74,7 +74,6 @@ class DatabaseSeeder extends Seeder
             'charge_types',
             'charge_templates',
             'airlines',
-            'packages',
             'quotations',
 
             // Travel Agency — Phase 3: invoices

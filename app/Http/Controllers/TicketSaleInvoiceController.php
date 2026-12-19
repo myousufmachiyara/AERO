@@ -69,7 +69,7 @@ class TicketSaleInvoiceController extends Controller
     {
         $quotation = null;
         if ($request->filled('quotation_id')) {
-            $quotation = Quotation::with('customer', 'serviceLines.supplier')
+            $quotation = Quotation::with('customer', 'items.airline')
                 ->where('status', 'approved')
                 ->find($request->quotation_id);
         }

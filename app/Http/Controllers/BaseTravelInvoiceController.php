@@ -87,7 +87,7 @@ abstract class BaseTravelInvoiceController extends Controller
     {
         $quotation = null;
         if ($request->filled('quotation_id')) {
-            $quotation = Quotation::with('customer', 'passengers', 'serviceLines.supplier')
+            $quotation = Quotation::with('customer', 'passengers', 'items.hotel', 'items.airline', 'items.visaType', 'items.vehicle', 'items.service')
                 ->where('status', 'approved')
                 ->find($request->quotation_id);
         }

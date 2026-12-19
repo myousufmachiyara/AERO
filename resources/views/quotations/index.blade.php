@@ -40,7 +40,7 @@
                 <div class="table-scroll">
                     <table class="table table-bordered table-striped mb-0">
                         <thead>
-                            <tr><th>Quotation #</th><th>Date</th><th>Customer</th><th>Package</th><th>Income</th><th>Status</th><th>Action</th></tr>
+                            <tr><th>Quotation #</th><th>Date</th><th>Customer</th><th>Valid Until</th><th class="text-end">Total Cost</th><th class="text-end">Total Rate</th><th class="text-end">Profit</th><th>Status</th><th>Action</th></tr>
                         </thead>
                         <tbody>
                             @forelse ($quotations as $q)
@@ -48,8 +48,10 @@
                                 <td>{{ $q->quotation_no }}</td>
                                 <td>{{ $q->quotation_date->format('d/m/Y') }}</td>
                                 <td>{{ $q->customer->name ?? '—' }}</td>
-                                <td>{{ $q->package->name ?? '—' }}</td>
-                                <td>{{ number_format($q->total_income, 2) }}</td>
+                                <td>{{ optional($q->valid_until)->format('d/m/Y') ?: '—' }}</td>
+                                <td class="text-end">{{ number_format($q->total_payable, 2) }}</td>
+                                <td class="text-end">{{ number_format($q->total_receivable, 2) }}</td>
+                                <td class="text-end" style="color: {{ $q->total_income < 0 ? '#c0392b' : '#1e8449' }}">{{ number_format($q->total_income, 2) }}</td>
                                 <td>
                                     @php($badge = ['draft' => 'bg-secondary', 'sent' => 'bg-info', 'approved' => 'bg-success', 'rejected' => 'bg-danger', 'expired' => 'bg-warning text-dark', 'converted' => 'bg-primary'][$q->status] ?? 'bg-secondary')
                                     <span class="badge {{ $badge }}">{{ ucfirst($q->status) }}</span>
@@ -74,7 +76,7 @@
                                 </td>
                             </tr>
                             @empty
-                            <tr><td colspan="7" class="text-center text-muted">No quotations found.</td></tr>
+                            <tr><td colspan="9" class="text-center text-muted">No quotations found.</td></tr>
                             @endforelse
                         </tbody>
                     </table>

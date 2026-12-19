@@ -1,244 +1,201 @@
-@php($quotation = $quotation ?? null)
-@php($existingPassengers = $quotation->passengers ?? collect())
-@php($existingLines = $quotation->serviceLines ?? collect())
+{{--
+    Simple quotation form (client request, Dec 19).
+    Master: Quotation Date, Valid Until, Customer.
+    Sections: Hotel, Ticket, Visa, Transport, Others — each row has its own
+    fields plus Cost / Rate / Notes (Visa: type, date, notes only).
+    Hotel Cost / Rate are per room per night: line total = × nights × rooms.
+    Summary: Total Cost, Total Rate, Profit (live).
+--}}
+@php
+    $quotation = $quotation ?? null;
+    $items = old('items')
+        ? collect(old('items'))->values()
+        : ($quotation ? $quotation->items->map(fn ($i) => array_merge($i->only([
+            'item_type', 'hotel_id', 'room_type', 'nights', 'rooms', 'airline_id', 'flight_no',
+            'visa_type_id', 'sector_from', 'sector_to', 'vehicle_id', 'service_id', 'cost', 'rate', 'notes',
+        ]), ['visa_date' => optional($i->visa_date)->format('Y-m-d')])) : collect());
+    $roomTypes = $hotels->flatMap(fn ($h) => $h->rooms->pluck('room_type'))
+        ->merge(['Single', 'Double', 'Triple', 'Quad', 'Quint', 'Sharing'])
+        ->filter()->map(fn ($r) => trim($r))->unique(fn ($r) => mb_strtolower($r))->sort()->values();
+    $sections = [
+        'hotel' => ['title' => 'Hotel', 'icon' => 'fa-hotel'],
+        'ticket' => ['title' => 'Ticket', 'icon' => 'fa-plane'],
+        'visa' => ['title' => 'Visa', 'icon' => 'fa-passport'],
+        'transport' => ['title' => 'Transport', 'icon' => 'fa-bus'],
+        'other' => ['title' => 'Others', 'icon' => 'fa-concierge-bell'],
+    ];
+    $opt = fn ($list, $selected, $label = 'name') => $list->map(fn ($m) => '<option value="' . $m->id . '"' . ((string) $selected === (string) $m->id ? ' selected' : '') . '>' . e($m->{$label}) . '</option>')->implode('');
+@endphp
 
 <style>
-    #linesTable th, #paxTable th { background:#f8f9fa; }
-    #linesTable td, #paxTable td { vertical-align: middle; }
-    .line-income.negative { color: #dc3545; font-weight: 600; }
-    .line-income.positive { color: #198754; font-weight: 600; }
+    .qt-section { border: 1px solid #dee2e6; border-radius: .375rem; margin-bottom: 1rem; }
+    .qt-section > .qt-head { display: flex; justify-content: space-between; align-items: center; background: #f6f7f9; padding: .5rem .75rem; border-bottom: 1px solid #dee2e6; }
+    .qt-section > .qt-head h5 { margin: 0; font-size: 1rem; }
+    .qt-table { margin: 0; }
+    .qt-table th { font-size: .78rem; color: #555; font-weight: 600; white-space: nowrap; background: #fff; }
+    .qt-table td, .qt-table th { padding: .3rem .4rem; vertical-align: middle; }
+    .qt-table .form-control { min-width: 80px; padding: .25rem .4rem; height: auto; font-size: .85rem; }
+    .qt-table .num { width: 110px; text-align: right; }
+    .qt-table .small-num { width: 75px; text-align: right; }
+    .qt-table .line-total { white-space: nowrap; text-align: right; font-size: .82rem; }
+    .qt-empty td { color: #999; text-align: center; font-style: italic; }
+    .qt-summary { max-width: 420px; margin-left: auto; }
+    .qt-summary td { padding: .4rem .75rem; font-size: 1rem; }
+    .qt-summary .val { text-align: right; font-weight: 600; }
 </style>
 
 <div class="row">
-    <div class="col-md-2 mb-3">
-        <label>Quotation Date<span class="text-danger">*</span></label>
-        <input type="date" name="quotation_date" class="form-control" value="{{ old('quotation_date', optional($quotation?->quotation_date)->format('Y-m-d') ?? date('Y-m-d')) }}" required>
-    </div>
-    <div class="col-md-2 mb-3">
-        <label>Valid Until</label>
-        <input type="date" name="valid_until" class="form-control" value="{{ old('valid_until', optional($quotation?->valid_until)->format('Y-m-d')) }}">
+    <div class="col-md-3 mb-3">
+        <label class="form-label">Quotation Date <span class="text-danger">*</span></label>
+        <input type="date" name="quotation_date" class="form-control" required
+               value="{{ old('quotation_date', optional($quotation?->quotation_date)->format('Y-m-d') ?? now()->format('Y-m-d')) }}">
     </div>
     <div class="col-md-3 mb-3">
-        <label>Customer<span class="text-danger">*</span></label>
-        <select name="customer_id" class="form-control select2-js" required>
-            <option value="">Select Customer</option>
-            @foreach($customers as $c)<option value="{{ $c->id }}" @selected(old('customer_id', $quotation->customer_id ?? '') == $c->id)>{{ $c->name }}</option>@endforeach
-        </select>
+        <label class="form-label">Valid Until</label>
+        <input type="date" name="valid_until" class="form-control"
+               value="{{ old('valid_until', optional($quotation?->valid_until)->format('Y-m-d')) }}">
     </div>
-    <div class="col-md-3 mb-3">
-        <label>Apply Package</label>
-        <select id="packageSelect" class="form-control select2-js">
-            <option value="">— None —</option>
-            @foreach($packages as $p)<option value="{{ $p->id }}" @selected(old('package_id', $quotation->package_id ?? '') == $p->id)>{{ $p->name }}</option>@endforeach
-        </select>
-        <input type="hidden" name="package_id" id="package_id" value="{{ old('package_id', $quotation->package_id ?? '') }}">
-    </div>
-    <div class="col-md-2 mb-3">
-        <label>Visit Type</label>
-        <input type="text" name="visit_type" class="form-control" placeholder="e.g. Umrah, Tourist" value="{{ old('visit_type', $quotation->visit_type ?? '') }}">
-    </div>
-</div>
-
-<hr>
-<h5>Passengers</h5>
-<table class="table table-bordered" id="paxTable">
-    <thead><tr><th>Name</th><th width="16%">Passport / NIC</th><th width="12%">Pax Type</th><th width="14%">Nationality</th><th width="14%">DOB</th><th width="50px"></th></tr></thead>
-    <tbody>
-        @forelse($existingPassengers as $i => $pax)
-        <tr>
-            <td><input type="text" name="passengers[{{ $i }}][name]" class="form-control" value="{{ $pax->name }}"></td>
-            <td><input type="text" name="passengers[{{ $i }}][passport_no_nic]" class="form-control" value="{{ $pax->passport_no_nic }}"></td>
-            <td>
-                <select name="passengers[{{ $i }}][pax_type]" class="form-control">
-                    <option value="adult" @selected($pax->pax_type === 'adult')>Adult</option>
-                    <option value="child" @selected($pax->pax_type === 'child')>Child</option>
-                    <option value="infant" @selected($pax->pax_type === 'infant')>Infant</option>
-                </select>
-            </td>
-            <td><input type="text" name="passengers[{{ $i }}][nationality]" class="form-control" value="{{ $pax->nationality }}"></td>
-            <td><input type="date" name="passengers[{{ $i }}][dob]" class="form-control" value="{{ optional($pax->dob)->format('Y-m-d') }}"></td>
-            <td><button type="button" class="btn btn-danger btn-sm" onclick="removeRow(this,'paxTable')"><i class="fas fa-times"></i></button></td>
-        </tr>
-        @empty
-        <tr>
-            <td><input type="text" name="passengers[0][name]" class="form-control"></td>
-            <td><input type="text" name="passengers[0][passport_no_nic]" class="form-control"></td>
-            <td>
-                <select name="passengers[0][pax_type]" class="form-control">
-                    <option value="adult">Adult</option><option value="child">Child</option><option value="infant">Infant</option>
-                </select>
-            </td>
-            <td><input type="text" name="passengers[0][nationality]" class="form-control"></td>
-            <td><input type="date" name="passengers[0][dob]" class="form-control"></td>
-            <td><button type="button" class="btn btn-danger btn-sm" onclick="removeRow(this,'paxTable')"><i class="fas fa-times"></i></button></td>
-        </tr>
-        @endforelse
-    </tbody>
-</table>
-<button type="button" class="btn btn-success btn-sm mb-4" onclick="addPaxRow()">+ Add Passenger</button>
-
-<hr>
-<h5>Service Lines</h5>
-<p class="text-muted">One row per Ticket / Hotel / Transport / Visa / Other Service. Full booking detail (PNR, room, check-in dates, ...) is captured later on the Sale/Tour Invoice — this is the estimate.</p>
-<div class="table-scroll">
-<table class="table table-bordered" id="linesTable">
-    <thead>
-        <tr>
-            <th width="10%">Type</th>
-            <th width="14%">Supplier</th>
-            <th>Description</th>
-            <th width="9%">Currency</th>
-            <th width="8%">Exch. Rate</th>
-            <th width="10%">Receivable (F)</th>
-            <th width="10%">Payable (F)</th>
-            <th width="10%">Income (Local)</th>
-            <th width="40px"></th>
-        </tr>
-    </thead>
-    <tbody>
-        @forelse($existingLines as $i => $line)
-        <tr>
-            <td>
-                <select name="lines[{{ $i }}][service_type]" class="form-control">
-                    @foreach($serviceTypes as $t)<option value="{{ $t }}" @selected($t === $line->service_type)>{{ ucfirst($t) }}</option>@endforeach
-                </select>
-            </td>
-            <td>
-                <select name="lines[{{ $i }}][supplier_id]" class="form-control select2-js">
-                    <option value="">— None —</option>
-                    @foreach($suppliers as $s)<option value="{{ $s->id }}" @selected($s->id == $line->supplier_id)>{{ $s->is_flagged ? '⚠ ' : '' }}{{ $s->name }}</option>@endforeach
-                </select>
-            </td>
-            <td><input type="text" name="lines[{{ $i }}][description]" class="form-control" value="{{ $line->description }}"></td>
-            <td><input type="text" name="lines[{{ $i }}][currency]" class="form-control line-currency" maxlength="3" value="{{ $line->currency }}"></td>
-            <td><input type="number" step="any" name="lines[{{ $i }}][exchange_rate]" class="form-control line-rate" value="{{ $line->exchange_rate }}" oninput="recalcRow(this)"></td>
-            <td><input type="number" step="any" name="lines[{{ $i }}][receivable_f_amount]" class="form-control line-recv" value="{{ $line->receivable_f_amount }}" oninput="recalcRow(this)"></td>
-            <td><input type="number" step="any" name="lines[{{ $i }}][payable_f_amount]" class="form-control line-pay" value="{{ $line->payable_f_amount }}" oninput="recalcRow(this)"></td>
-            <td><span class="line-income">{{ number_format($line->income_l_amount, 2) }}</span></td>
-            <td><button type="button" class="btn btn-danger btn-sm" onclick="removeRow(this,'linesTable')"><i class="fas fa-times"></i></button></td>
-        </tr>
-        @empty
-        <tr>
-            <td>
-                <select name="lines[0][service_type]" class="form-control">
-                    @foreach($serviceTypes as $t)<option value="{{ $t }}">{{ ucfirst($t) }}</option>@endforeach
-                </select>
-            </td>
-            <td>
-                <select name="lines[0][supplier_id]" class="form-control select2-js">
-                    <option value="">— None —</option>
-                    @foreach($suppliers as $s)<option value="{{ $s->id }}">{{ $s->is_flagged ? '⚠ ' : '' }}{{ $s->name }}</option>@endforeach
-                </select>
-            </td>
-            <td><input type="text" name="lines[0][description]" class="form-control"></td>
-            <td><input type="text" name="lines[0][currency]" class="form-control line-currency" maxlength="3" value="PKR"></td>
-            <td><input type="number" step="any" name="lines[0][exchange_rate]" class="form-control line-rate" value="1" oninput="recalcRow(this)"></td>
-            <td><input type="number" step="any" name="lines[0][receivable_f_amount]" class="form-control line-recv" value="0" oninput="recalcRow(this)"></td>
-            <td><input type="number" step="any" name="lines[0][payable_f_amount]" class="form-control line-pay" value="0" oninput="recalcRow(this)"></td>
-            <td><span class="line-income">0.00</span></td>
-            <td><button type="button" class="btn btn-danger btn-sm" onclick="removeRow(this,'linesTable')"><i class="fas fa-times"></i></button></td>
-        </tr>
-        @endforelse
-    </tbody>
-</table>
-</div>
-<button type="button" class="btn btn-success btn-sm" onclick="addLineRow()">+ Add Service Line</button>
-
-<hr>
-<div class="row">
     <div class="col-md-6 mb-3">
-        <label>Remarks</label>
-        <textarea name="remarks" class="form-control" rows="2">{{ old('remarks', $quotation->remarks ?? '') }}</textarea>
+        <label class="form-label">Customer Name <span class="text-danger">*</span></label>
+        <select name="customer_id" class="form-control select2-js" data-plugin-selecttwo required>
+            <option value="">-- Select Customer --</option>
+            @foreach($customers as $c)
+                <option value="{{ $c->id }}" @selected(old('customer_id', $quotation?->customer_id) == $c->id)>{{ $c->name }}{{ $c->code ? ' (' . $c->code . ')' : '' }}</option>
+            @endforeach
+        </select>
     </div>
-    <div class="col-md-6 text-end">
-        <table class="table table-borderless mb-0" style="max-width:320px;margin-left:auto;">
-            <tr><th>Total Receivable</th><td class="text-end" id="totalReceivable">0.00</td></tr>
-            <tr><th>Total Payable</th><td class="text-end" id="totalPayable">0.00</td></tr>
-            <tr><th>Total Income</th><td class="text-end"><strong id="totalIncome">0.00</strong></td></tr>
+</div>
+
+<datalist id="qt-room-types">@foreach($roomTypes as $rt)<option value="{{ $rt }}">@endforeach</datalist>
+
+@foreach($sections as $type => $sec)
+<div class="qt-section" data-type="{{ $type }}">
+    <div class="qt-head">
+        <h5><i class="fa {{ $sec['icon'] }} me-1"></i> {{ $sec['title'] }}</h5>
+        <button type="button" class="btn btn-sm btn-primary qt-add" data-type="{{ $type }}"><i class="fa fa-plus"></i> Add {{ $sec['title'] === 'Others' ? 'Service' : $sec['title'] }}</button>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm qt-table">
+            <thead><tr>
+                @switch($type)
+                    @case('hotel')<th>Hotel Name</th><th>Room Type</th><th>Nights</th><th>Rooms</th><th>Cost <small class="text-muted">/room/night</small></th><th>Rate <small class="text-muted">/room/night</small></th>@break
+                    @case('ticket')<th>Airline</th><th>Flight #</th><th>Cost</th><th>Rate</th>@break
+                    @case('visa')<th>Visa Type</th><th>Date</th>@break
+                    @case('transport')<th>Sector From</th><th>Sector To</th><th>Vehicle</th><th>Cost</th><th>Rate</th>@break
+                    @case('other')<th>Service Type</th><th>Cost</th><th>Rate</th>@break
+                @endswitch
+                <th>Notes</th>
+                @if($type !== 'visa')<th class="text-end">Total Cost</th><th class="text-end">Total Rate</th>@endif
+                <th></th>
+            </tr></thead>
+            <tbody class="qt-rows" data-type="{{ $type }}">
+                <tr class="qt-empty"><td colspan="12">No {{ strtolower($sec['title']) }} added.</td></tr>
+            </tbody>
         </table>
     </div>
 </div>
+@endforeach
+
+<table class="table table-bordered qt-summary">
+    <tr><td>Total Cost</td><td class="val" id="qt-total-cost">0.00</td></tr>
+    <tr><td>Total Rate</td><td class="val" id="qt-total-rate">0.00</td></tr>
+    <tr class="table-light"><td><strong>Profit</strong></td><td class="val" id="qt-profit">0.00</td></tr>
+</table>
+
+{{-- Row templates: __I__ is replaced with a running index. --}}
+@php
+    $tpl = [
+        'hotel' => '<td><select name="items[__I__][hotel_id]" class="form-control" data-f="hotel_id"><option value="">-- Hotel --</option>' . $opt($hotels, null) . '</select></td>'
+            . '<td><input type="text" name="items[__I__][room_type]" class="form-control" list="qt-room-types" data-f="room_type" placeholder="e.g. Quad"></td>'
+            . '<td><input type="number" min="0" step="1" name="items[__I__][nights]" class="form-control small-num qt-calc" data-f="nights"></td>'
+            . '<td><input type="number" min="0" step="1" name="items[__I__][rooms]" class="form-control small-num qt-calc" data-f="rooms"></td>',
+        'ticket' => '<td><select name="items[__I__][airline_id]" class="form-control" data-f="airline_id"><option value="">-- Airline --</option>' . $opt($airlines, null) . '</select></td>'
+            . '<td><input type="text" name="items[__I__][flight_no]" class="form-control" data-f="flight_no" placeholder="e.g. PK-741"></td>',
+        'visa' => '<td><select name="items[__I__][visa_type_id]" class="form-control" data-f="visa_type_id"><option value="">-- Visa Type --</option>' . $opt($visaTypes, null) . '</select></td>'
+            . '<td><input type="date" name="items[__I__][visa_date]" class="form-control" data-f="visa_date"></td>',
+        'transport' => '<td><input type="text" name="items[__I__][sector_from]" class="form-control" data-f="sector_from" placeholder="From"></td>'
+            . '<td><input type="text" name="items[__I__][sector_to]" class="form-control" data-f="sector_to" placeholder="To"></td>'
+            . '<td><select name="items[__I__][vehicle_id]" class="form-control" data-f="vehicle_id"><option value="">-- Vehicle --</option>' . $opt($vehicles, null) . '</select></td>',
+        'other' => '<td><select name="items[__I__][service_id]" class="form-control" data-f="service_id"><option value="">-- Service --</option>' . $opt($services, null) . '</select></td>',
+    ];
+    $money = '<td><input type="number" min="0" step="0.01" name="items[__I__][cost]" class="form-control num qt-calc" data-f="cost"></td>'
+        . '<td><input type="number" min="0" step="0.01" name="items[__I__][rate]" class="form-control num qt-calc" data-f="rate"></td>';
+    $notes = '<td><input type="text" name="items[__I__][notes]" class="form-control" data-f="notes"></td>';
+    $totals = '<td class="line-total qt-line-cost">0.00</td><td class="line-total qt-line-rate">0.00</td>';
+    $remove = '<td><button type="button" class="btn btn-sm btn-outline-danger qt-remove" title="Remove"><i class="fa fa-times"></i></button></td>';
+    $rowTpl = [];
+    foreach ($tpl as $t => $cells) {
+        // the hidden type input sits inside the first cell (an <input> directly in a <tr> is invalid HTML)
+        $cells = preg_replace('/^<td>/', '<td><input type="hidden" name="items[__I__][item_type]" value="' . $t . '">', $cells);
+        $rowTpl[$t] = '<tr class="qt-row" data-type="' . $t . '">'
+            . $cells . ($t === 'visa' ? '' : $money) . $notes . ($t === 'visa' ? '' : $totals) . $remove . '</tr>';
+    }
+@endphp
 
 <script>
-    const packageData = @json($packageServiceMap);
+(function () {
+    var TPL = @json($rowTpl);
+    var EXISTING = @json($items->values());
+    var idx = 0;
 
-    let paxIndex = {{ max($existingPassengers->count(), 1) }};
-    let lineIndex = {{ max($existingLines->count(), 1) }};
+    function fmt(n) { return (Math.round(n * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+    function num(row, f) { var el = row.querySelector('[data-f="' + f + '"]'); return el ? (parseFloat(el.value) || 0) : 0; }
 
-    function addPaxRow() {
-        const tbody = document.querySelector('#paxTable tbody');
-        const clone = tbody.querySelector('tr').cloneNode(true);
-        clone.querySelectorAll('input, select').forEach(el => {
-            el.name = el.name.replace(/passengers\[\d+\]/, `passengers[${paxIndex}]`);
-            if (el.tagName === 'SELECT') el.selectedIndex = 0; else el.value = '';
-        });
-        tbody.appendChild(clone);
-        paxIndex++;
-    }
-    function removeRow(btn, tableId) {
-        const tbody = document.querySelector(`#${tableId} tbody`);
-        if (tbody.rows.length > 1) btn.closest('tr').remove();
-        recalcTotals();
+    function qty(row) {
+        if (row.dataset.type !== 'hotel') return 1;
+        return Math.max(1, Math.floor(num(row, 'nights'))) * Math.max(1, Math.floor(num(row, 'rooms')));
     }
 
-    function addLineRow(prefill) {
-        const tbody = document.querySelector('#linesTable tbody');
-        const clone = tbody.querySelector('tr').cloneNode(true);
-        clone.querySelectorAll('input, select').forEach(el => {
-            el.name = el.name.replace(/lines\[\d+\]/, `lines[${lineIndex}]`);
-            if (el.classList.contains('line-currency')) el.value = 'PKR';
-            else if (el.classList.contains('line-rate')) el.value = 1;
-            else if (el.classList.contains('line-recv') || el.classList.contains('line-pay')) el.value = 0;
-            else if (el.tagName === 'SELECT') el.selectedIndex = 0;
-            else el.value = '';
+    function recalc() {
+        var tc = 0, tr = 0;
+        document.querySelectorAll('.qt-row').forEach(function (row) {
+            if (row.dataset.type === 'visa') return;
+            var q = qty(row), c = num(row, 'cost') * q, r = num(row, 'rate') * q;
+            row.querySelector('.qt-line-cost').textContent = fmt(c);
+            row.querySelector('.qt-line-rate').textContent = fmt(r);
+            tc += c; tr += r;
         });
-        clone.querySelector('.line-income').textContent = '0.00';
-        clone.querySelectorAll('.select2-container').forEach(el => el.remove());
-        if (prefill) {
-            clone.querySelector('select[name$="[service_type]"]').value = prefill.service_type;
-            clone.querySelector('input[name$="[description]"]').value = prefill.description;
+        var p = tr - tc;
+        document.getElementById('qt-total-cost').textContent = fmt(tc);
+        document.getElementById('qt-total-rate').textContent = fmt(tr);
+        var pe = document.getElementById('qt-profit');
+        pe.textContent = fmt(p);
+        pe.style.color = p < 0 ? '#c0392b' : '#1e8449';
+        document.querySelectorAll('.qt-rows').forEach(function (tb) {
+            var empty = tb.querySelector('.qt-empty');
+            empty.style.display = tb.querySelector('.qt-row') ? 'none' : '';
+        });
+    }
+
+    function addRow(type, data) {
+        var tbody = document.querySelector('.qt-rows[data-type="' + type + '"]');
+        var holder = document.createElement('tbody');
+        holder.innerHTML = TPL[type].replace(/__I__/g, String(idx++));
+        var row = holder.firstElementChild;
+        if (data) {
+            row.querySelectorAll('[data-f]').forEach(function (el) {
+                var v = data[el.dataset.f];
+                if (v !== null && v !== undefined) el.value = v;
+            });
         }
-        tbody.appendChild(clone);
-        if (window.jQuery) $(clone).find('.select2-js').select2();
-        lineIndex++;
+        tbody.appendChild(row);
+        recalc();
+        return row;
     }
 
-    function recalcRow(input) {
-        const row = input.closest('tr');
-        const rate = parseFloat(row.querySelector('.line-rate').value) || 0;
-        const recv = parseFloat(row.querySelector('.line-recv').value) || 0;
-        const pay = parseFloat(row.querySelector('.line-pay').value) || 0;
-        const income = (recv * rate) - (pay * rate);
-        const el = row.querySelector('.line-income');
-        el.textContent = income.toFixed(2);
-        el.className = 'line-income ' + (income < 0 ? 'negative' : 'positive');
-        recalcTotals();
-    }
+    document.addEventListener('click', function (e) {
+        var add = e.target.closest('.qt-add');
+        if (add) {
+            var row = addRow(add.dataset.type);
+            var first = row.querySelector('select, input[type="text"], input[type="date"]');
+            if (first) first.focus();
+        }
+        var rm = e.target.closest('.qt-remove');
+        if (rm) { rm.closest('tr').remove(); recalc(); }
+    });
+    document.addEventListener('input', function (e) { if (e.target.classList.contains('qt-calc')) recalc(); });
 
-    function recalcTotals() {
-        let totalRecv = 0, totalPay = 0, totalIncome = 0;
-        document.querySelectorAll('#linesTable tbody tr').forEach(row => {
-            const rate = parseFloat(row.querySelector('.line-rate')?.value) || 0;
-            const recv = parseFloat(row.querySelector('.line-recv')?.value) || 0;
-            const pay = parseFloat(row.querySelector('.line-pay')?.value) || 0;
-            totalRecv += recv * rate;
-            totalPay += pay * rate;
-            totalIncome += (recv * rate) - (pay * rate);
-        });
-        document.getElementById('totalReceivable').textContent = totalRecv.toFixed(2);
-        document.getElementById('totalPayable').textContent = totalPay.toFixed(2);
-        document.getElementById('totalIncome').textContent = totalIncome.toFixed(2);
-    }
-
-    if (window.jQuery) {
-        $('#packageSelect').on('change', function () {
-            const id = this.value;
-            document.getElementById('package_id').value = id;
-            if (!id || !packageData[id]) return;
-            packageData[id].forEach(service => addLineRow(service));
-        });
-    }
-
-    document.addEventListener('DOMContentLoaded', recalcTotals);
-    recalcTotals();
+    EXISTING.forEach(function (it) { if (TPL[it.item_type]) addRow(it.item_type, it); });
+    recalc();
+})();
 </script>

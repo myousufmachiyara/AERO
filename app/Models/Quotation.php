@@ -11,7 +11,7 @@ class Quotation extends Model
 
     protected $fillable = [
         'quotation_no', 'quotation_date', 'valid_until', 'customer_id',
-        'package_id', 'visit_type', 'status', 'converted_invoice_type',
+        'visit_type', 'status', 'converted_invoice_type',
         'converted_invoice_id', 'remarks', 'total_receivable',
         'total_payable', 'total_income', 'created_by',
     ];
@@ -28,9 +28,10 @@ class Quotation extends Model
         return $this->belongsTo(Customer::class);
     }
 
-    public function package()
+    /** Hotel / Ticket / Visa / Transport / Other rows (client's simple quotation, Dec 2026). */
+    public function items()
     {
-        return $this->belongsTo(Package::class);
+        return $this->hasMany(QuotationItem::class)->orderBy('sort_order')->orderBy('id');
     }
 
     public function creator()
@@ -54,16 +55,36 @@ class Quotation extends Model
     }
 
     /**
-     * Roll the header totals up from the current service lines. Called
-     * inside the same transaction as any line create/update/delete.
+     * Summary: total_receivable = Total Rate, total_payable = Total Cost,
+     * total_income = Profit. Rolled up from the quotation's rows.
      */
     public function recalculateTotals(): void
     {
-        $lines = $this->serviceLines()->get();
+        $items = $this->items()->get();
 
-        $this->total_receivable = $lines->sum('receivable_l_amount');
-        $this->total_payable = $lines->sum('payable_l_amount');
-        $this->total_income = $lines->sum('income_l_amount');
+        $this->total_receivable = round($items->sum('total_rate'), 2);
+        $this->total_payable = round($items->sum('total_cost'), 2);
+        $this->total_income = round($this->total_receivable - $this->total_payable, 2);
         $this->save();
+    }
+
+    /**
+     * The rows in the shape the Tour Invoice form pre-fills from when an
+     * approved quotation is converted (amounts in PKR, rate 1).
+     */
+    public function invoiceLines(): array
+    {
+        return $this->items->map(fn (QuotationItem $i) => [
+            'service_type' => $i->item_type,
+            'supplier_id' => $i->supplierId(),
+            'charge_template_id' => null,
+            'description' => $i->description() . ($i->notes ? ' — ' . $i->notes : ''),
+            'currency' => 'PKR',
+            'exchange_rate' => 1.0,
+            'receivable_f_amount' => (float) $i->total_rate,
+            'payable_f_amount' => (float) $i->total_cost,
+            'detail' => null,
+            'charges' => [],
+        ])->values()->all();
     }
 }

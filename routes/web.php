@@ -24,7 +24,6 @@ use App\Http\Controllers\{
     CurrencyController,
     ChargeTypeController,
     ChargeTemplateController,
-    PackageController,
     QuotationController,
     TourInvoiceController,
     AirlineController,
@@ -85,8 +84,7 @@ Route::middleware(['auth'])->group(function () {
         'charge_templates' => ['controller' => ChargeTemplateController::class, 'permission' => 'charge_templates'],
         'airlines' => ['controller' => AirlineController::class, 'permission' => 'airlines'],
 
-        // Travel Agency — Phase 2: packages & quotation
-        'packages' => ['controller' => PackageController::class, 'permission' => 'packages'],
+        // Travel Agency — Phase 2: quotation
         'quotations' => ['controller' => QuotationController::class, 'permission' => 'quotations'],
 
         // Tour Invoice (all services) — see BaseTravelInvoiceController for

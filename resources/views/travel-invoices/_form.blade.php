@@ -109,20 +109,7 @@
             ];
         }
     } elseif ($quotation) {
-        foreach ($quotation->serviceLines as $line) {
-            $linesJson[] = [
-                'service_type' => $line->service_type,
-                'supplier_id' => $line->supplier_id,
-                'charge_template_id' => $line->charge_template_id ?? null,
-                'description' => $line->description,
-                'currency' => $line->currency,
-                'exchange_rate' => (float) $line->exchange_rate,
-                'receivable_f_amount' => (float) $line->receivable_f_amount,
-                'payable_f_amount' => (float) $line->payable_f_amount,
-                'detail' => null,
-                'charges' => [],
-            ];
-        }
+        $linesJson = $quotation->invoiceLines();
     }
 @endphp
 

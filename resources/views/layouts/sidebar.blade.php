@@ -109,14 +109,11 @@
           </li>
           @endif
 
-          {{-- Travel Agency: Packages & Quotation --}}
-          @if(auth()->user()->can('packages.index') || auth()->user()->can('quotations.index'))
+          {{-- Travel Agency: Quotation & Invoices --}}
+          @if(auth()->user()->can('quotations.index') || auth()->user()->can('ticket_invoices.index') || auth()->user()->can('tour_invoices.index'))
           <li class="nav-parent">
             <a class="nav-link" href="#"><i class="fa fa-route"></i> <span>Daily Operations</span></a>
             <ul class="nav nav-children">
-              @can('packages.index')
-              <li><a class="nav-link" href="{{ route('packages.index') }}">Packages</a></li>
-              @endcan
               @can('quotations.index')
               <li><a class="nav-link" href="{{ route('quotations.index') }}">Quotations</a></li>
               @endcan

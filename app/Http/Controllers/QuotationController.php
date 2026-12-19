@@ -2,29 +2,36 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\ChargeTemplate;
+use App\Models\Airline;
 use App\Models\Customer;
-use App\Models\Package;
+use App\Models\Hotel;
 use App\Models\Quotation;
-use App\Models\Supplier;
-use App\Models\TravelPassenger;
-use App\Services\ServiceLineWriter;
+use App\Models\QuotationItem;
+use App\Models\Service;
+use App\Models\Vehicle;
+use App\Models\VisaType;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 
+/**
+ * Simple quotation (client request, Dec 19):
+ *   Master: Quotation Date, Valid Until, Customer.
+ *   Rows:   Hotel (hotel, room type, nights, rooms, cost, rate, notes),
+ *           Ticket (airline, flight #, cost, rate, notes),
+ *           Visa (visa type, date, notes),
+ *           Transport (sector from/to, vehicle, cost, rate, notes),
+ *           Others (service type, cost, rate, notes).
+ *   Summary: Total Cost, Total Rate, Profit.
+ */
 class QuotationController extends Controller
 {
-    private const SERVICE_TYPES = ['ticket', 'hotel', 'transport', 'visa', 'other'];
-
-    public function __construct(protected ServiceLineWriter $lineWriter)
-    {
-    }
+    private const RELATIONS = ['customer', 'creator', 'items.hotel', 'items.airline', 'items.visaType', 'items.vehicle', 'items.service'];
 
     public function index(Request $request)
     {
-        $query = Quotation::with('customer', 'package')->latest('quotation_date');
+        $query = Quotation::with('customer')->latest('quotation_date')->latest('id');
 
         if ($request->filled('status') && $request->status !== 'all') {
             $query->where('status', $request->status);
@@ -40,12 +47,9 @@ class QuotationController extends Controller
             });
         }
 
-        $quotations = $query->paginate(25)->withQueryString();
-        $customers = Customer::orderBy('name')->get();
-
         return view('quotations.index', [
-            'quotations' => $quotations,
-            'customers' => $customers,
+            'quotations' => $query->paginate(25)->withQueryString(),
+            'customers' => Customer::orderBy('name')->get(),
             'statuses' => Quotation::STATUSES,
         ]);
     }
@@ -59,28 +63,23 @@ class QuotationController extends Controller
     {
         $validated = $this->validated($request);
 
-        DB::beginTransaction();
         try {
-            $quotation = Quotation::create([
-                'quotation_no' => $this->nextNumber(),
-                'quotation_date' => $validated['quotation_date'],
-                'valid_until' => $validated['valid_until'] ?? null,
-                'customer_id' => $validated['customer_id'],
-                'package_id' => $validated['package_id'] ?? null,
-                'visit_type' => $validated['visit_type'] ?? null,
-                'remarks' => $validated['remarks'] ?? null,
-                'status' => 'draft',
-                'created_by' => auth()->id(),
-            ]);
+            $quotation = DB::transaction(function () use ($validated) {
+                $quotation = Quotation::create([
+                    'quotation_no' => $this->nextNumber(),
+                    'quotation_date' => $validated['quotation_date'],
+                    'valid_until' => $validated['valid_until'] ?? null,
+                    'customer_id' => $validated['customer_id'],
+                    'status' => 'draft',
+                    'created_by' => auth()->id(),
+                ]);
+                $this->syncItems($quotation, $validated['items'] ?? []);
 
-            $this->syncPassengers($quotation, $validated['passengers'] ?? []);
-            $this->lineWriter->sync($quotation, $validated['lines'] ?? []);
-
-            DB::commit();
+                return $quotation;
+            });
 
             return redirect()->route('quotations.show', $quotation->id)->with('success', 'Quotation created successfully.');
         } catch (\Throwable $e) {
-            DB::rollBack();
             Log::error('[Quotation] store failed: ' . $e->getMessage());
 
             return back()->withInput()->with('error', 'Could not create quotation: ' . $e->getMessage());
@@ -89,14 +88,14 @@ class QuotationController extends Controller
 
     public function show(string $id)
     {
-        $quotation = Quotation::with(['customer', 'package', 'passengers', 'serviceLines.supplier', 'creator'])->findOrFail($id);
+        $quotation = Quotation::with(self::RELATIONS)->findOrFail($id);
 
         return view('quotations.show', compact('quotation'));
     }
 
     public function edit(string $id)
     {
-        $quotation = Quotation::with('passengers', 'serviceLines')->findOrFail($id);
+        $quotation = Quotation::with(self::RELATIONS)->findOrFail($id);
 
         if (!$quotation->isEditable()) {
             return redirect()->route('quotations.show', $id)->with('error', 'Only draft or sent quotations can be edited.');
@@ -115,25 +114,18 @@ class QuotationController extends Controller
 
         $validated = $this->validated($request);
 
-        DB::beginTransaction();
         try {
-            $quotation->update([
-                'quotation_date' => $validated['quotation_date'],
-                'valid_until' => $validated['valid_until'] ?? null,
-                'customer_id' => $validated['customer_id'],
-                'package_id' => $validated['package_id'] ?? null,
-                'visit_type' => $validated['visit_type'] ?? null,
-                'remarks' => $validated['remarks'] ?? null,
-            ]);
-
-            $this->syncPassengers($quotation, $validated['passengers'] ?? []);
-            $this->lineWriter->sync($quotation, $validated['lines'] ?? []);
-
-            DB::commit();
+            DB::transaction(function () use ($quotation, $validated) {
+                $quotation->update([
+                    'quotation_date' => $validated['quotation_date'],
+                    'valid_until' => $validated['valid_until'] ?? null,
+                    'customer_id' => $validated['customer_id'],
+                ]);
+                $this->syncItems($quotation, $validated['items'] ?? []);
+            });
 
             return redirect()->route('quotations.show', $quotation->id)->with('success', 'Quotation updated successfully.');
         } catch (\Throwable $e) {
-            DB::rollBack();
             Log::error('[Quotation] update failed: ' . $e->getMessage());
 
             return back()->withInput()->with('error', 'Could not update quotation: ' . $e->getMessage());
@@ -148,8 +140,7 @@ class QuotationController extends Controller
             return redirect()->route('quotations.index')->with('error', 'A converted quotation cannot be deleted.');
         }
 
-        $quotation->serviceLines()->delete();
-        $quotation->passengers()->delete();
+        $quotation->items()->delete();
         $quotation->delete();
 
         return redirect()->route('quotations.index')->with('success', 'Quotation deleted successfully.');
@@ -157,16 +148,12 @@ class QuotationController extends Controller
 
     public function print(string $id)
     {
-        $quotation = Quotation::with(['customer', 'package', 'passengers', 'serviceLines.supplier'])->findOrFail($id);
+        $quotation = Quotation::with(self::RELATIONS)->findOrFail($id);
 
         return view('quotations.print', compact('quotation'));
     }
 
-    /**
-     * Status workflow (draft -> sent -> approved/rejected). Conversion to a
-     * Sale/Tour Invoice is a Phase 3 action once those modules exist, so it
-     * is intentionally not offered here yet.
-     */
+    /** Status workflow: draft → sent → approved / rejected (approved can be converted to an invoice). */
     public function updateStatus(Request $request, string $id)
     {
         $quotation = Quotation::findOrFail($id);
@@ -184,47 +171,76 @@ class QuotationController extends Controller
         return back()->with('success', "Quotation marked as {$validated['status']}.");
     }
 
-    protected function syncPassengers(Quotation $quotation, array $passengers): void
+    /** Replace the quotation's rows with the submitted ones and refresh the summary. */
+    protected function syncItems(Quotation $quotation, array $items): void
     {
-        $quotation->passengers()->delete();
+        $quotation->items()->delete();
 
-        foreach ($passengers as $p) {
-            if (empty($p['name'])) {
+        $order = 0;
+        foreach ($items as $row) {
+            $type = $row['item_type'] ?? null;
+            if (!$type || !array_key_exists($type, QuotationItem::TYPES) || $this->isBlank($type, $row)) {
                 continue;
             }
-            $quotation->passengers()->create([
-                'name' => $p['name'],
-                'passport_no_nic' => $p['passport_no_nic'] ?? null,
-                'pax_type' => $p['pax_type'] ?? 'adult',
-                'nationality' => $p['nationality'] ?? null,
-                'dob' => $p['dob'] ?? null,
-            ]);
+
+            $cost = $type === 'visa' ? 0 : round((float) ($row['cost'] ?? 0), 2);
+            $rate = $type === 'visa' ? 0 : round((float) ($row['rate'] ?? 0), 2);
+            $qty = QuotationItem::quantity($type, $row['nights'] ?? null, $row['rooms'] ?? null);
+            $pick = fn (array $keys) => array_intersect_key($row, array_flip($keys));
+
+            $fields = match ($type) {
+                'hotel' => $pick(['hotel_id', 'room_type', 'nights', 'rooms']),
+                'ticket' => $pick(['airline_id', 'flight_no']),
+                'visa' => $pick(['visa_type_id', 'visa_date']),
+                'transport' => $pick(['sector_from', 'sector_to', 'vehicle_id']),
+                'other' => $pick(['service_id']),
+            };
+
+            $quotation->items()->create(array_merge(array_map(fn ($v) => $v === '' ? null : $v, $fields), [
+                'item_type' => $type,
+                'sort_order' => $order++,
+                'cost' => $cost,
+                'rate' => $rate,
+                'total_cost' => round($cost * $qty, 2),
+                'total_rate' => round($rate * $qty, 2),
+                'notes' => ($row['notes'] ?? '') !== '' ? $row['notes'] : null,
+            ]));
         }
+
+        $quotation->recalculateTotals();
+    }
+
+    /** An empty row the user added but never filled in is skipped. */
+    protected function isBlank(string $type, array $row): bool
+    {
+        $keys = match ($type) {
+            'hotel' => ['hotel_id', 'room_type', 'nights', 'rooms'],
+            'ticket' => ['airline_id', 'flight_no'],
+            'visa' => ['visa_type_id', 'visa_date'],
+            'transport' => ['sector_from', 'sector_to', 'vehicle_id'],
+            'other' => ['service_id'],
+        };
+        $keys = array_merge($keys, ['cost', 'rate', 'notes']);
+
+        foreach ($keys as $k) {
+            $v = $row[$k] ?? null;
+            if ($v !== null && $v !== '' && !(in_array($k, ['cost', 'rate'], true) && (float) $v == 0)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     protected function referenceData(): array
     {
-        $packages = Package::where('is_active', true)->with('services')->orderBy('name')->get();
-
-        // Pre-built server-side (rather than inline in Blade with @json()
-        // wrapping nested closures, which trips Blade's directive parser)
-        // so "Apply Package" can pre-fill quotation lines client-side
-        // without a round trip.
-        $packageServiceMap = $packages->mapWithKeys(fn ($package) => [
-            $package->id => $package->services->map(fn ($service) => [
-                'service_type' => $service->service_type,
-                'description' => $service->label(),
-                'qty' => $service->qty,
-            ])->values(),
-        ]);
-
         return [
             'customers' => Customer::where('is_active', true)->orderBy('name')->get(),
-            'packages' => $packages,
-            'packageServiceMap' => $packageServiceMap,
-            'suppliers' => Supplier::where('is_active', true)->orderBy('name')->get(),
-            'chargeTemplates' => ChargeTemplate::where('is_active', true)->get(),
-            'serviceTypes' => self::SERVICE_TYPES,
+            'hotels' => Hotel::where('is_active', true)->with('rooms')->orderBy('name')->get(),
+            'airlines' => Airline::where('is_active', true)->orderBy('name')->get(),
+            'visaTypes' => VisaType::where('is_active', true)->orderBy('name')->get(),
+            'vehicles' => Vehicle::where('is_active', true)->orderBy('name')->get(),
+            'services' => Service::where('is_active', true)->orderBy('name')->get(),
         ];
     }
 
@@ -234,26 +250,24 @@ class QuotationController extends Controller
             'quotation_date' => 'required|date',
             'valid_until' => 'nullable|date|after_or_equal:quotation_date',
             'customer_id' => 'required|exists:customers,id',
-            'package_id' => 'nullable|exists:packages,id',
-            'visit_type' => 'nullable|string|max:100',
-            'remarks' => 'nullable|string|max:2000',
 
-            'passengers' => 'nullable|array',
-            'passengers.*.name' => 'nullable|string|max:255',
-            'passengers.*.passport_no_nic' => 'nullable|string|max:100',
-            'passengers.*.pax_type' => 'nullable|in:adult,child,infant',
-            'passengers.*.nationality' => 'nullable|string|max:100',
-            'passengers.*.dob' => 'nullable|date',
-
-            'lines' => 'nullable|array',
-            'lines.*.service_type' => 'nullable|in:' . implode(',', self::SERVICE_TYPES),
-            'lines.*.supplier_id' => 'nullable|exists:suppliers,id',
-            'lines.*.charge_template_id' => 'nullable|exists:charge_templates,id',
-            'lines.*.description' => 'nullable|string|max:255',
-            'lines.*.currency' => 'nullable|string|max:3',
-            'lines.*.exchange_rate' => 'nullable|numeric|min:0',
-            'lines.*.receivable_f_amount' => 'nullable|numeric|min:0',
-            'lines.*.payable_f_amount' => 'nullable|numeric|min:0',
+            'items' => 'nullable|array',
+            'items.*.item_type' => ['required', Rule::in(array_keys(QuotationItem::TYPES))],
+            'items.*.hotel_id' => 'nullable|exists:hotels,id',
+            'items.*.room_type' => 'nullable|string|max:100',
+            'items.*.nights' => 'nullable|integer|min:0|max:365',
+            'items.*.rooms' => 'nullable|integer|min:0|max:500',
+            'items.*.airline_id' => 'nullable|exists:airlines,id',
+            'items.*.flight_no' => 'nullable|string|max:50',
+            'items.*.visa_type_id' => 'nullable|exists:visa_types,id',
+            'items.*.visa_date' => 'nullable|date',
+            'items.*.sector_from' => 'nullable|string|max:100',
+            'items.*.sector_to' => 'nullable|string|max:100',
+            'items.*.vehicle_id' => 'nullable|exists:vehicles,id',
+            'items.*.service_id' => 'nullable|exists:services,id',
+            'items.*.cost' => 'nullable|numeric|min:0',
+            'items.*.rate' => 'nullable|numeric|min:0',
+            'items.*.notes' => 'nullable|string|max:1000',
         ]);
     }
 
